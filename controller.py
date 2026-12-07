@@ -1,4 +1,7 @@
 import logging
+import threading
+import time
+import config
 
 from parking import Parking, Status
 from camera import Camera
@@ -25,6 +28,9 @@ class Controller:
         self.storage = storage if storage is not None else Storage()
         self.last_error = None
         self._exit_opened = False
+        self._exit_close_at = None
+        self.wrong_parking = set()
+        self._buzzer_lock = threading.Lock()
 
         try:
             self.parking.restore(self.storage.load())
@@ -46,7 +52,14 @@ class Controller:
 
     def sync_entry(self):
         try:
-            if self.parking.is_full():
+            blocked = set(
+                getattr(self.camera, 'wrong_bays', set())
+            )
+
+            if all(
+                bay.occupied or n in blocked
+                for n, bay in self.parking.bays.items()
+            ):
                 self.entry.close()
             else:
                 self.entry.open()
@@ -64,19 +77,71 @@ class Controller:
                 raise ValueError('카메라 결과의 주차칸 번호가 올바르지 않습니다.')
             if any(type(v) is not bool for v in detected.values()):
                 raise TypeError('카메라 결과는 bool이어야 합니다.')
+            previous_wrong = self.wrong_parking.copy()
+
+            self.wrong_parking = set(
+                getattr(self.camera,
+                        'confirmed_wrong_bays', set())
+            )
+
+            protected = set(
+                getattr(self.camera, 'wrong_bays', set())
+            )
+
+            if self.wrong_parking - previous_wrong:
+                threading.Thread(
+                    target=self.wrong_parking_alert,
+                    daemon=True
+                ).start()
+
             for number, occupied in detected.items():
+                if number in protected:
+                    continue
                 self.parking.detect(number, occupied)
             self.sync_entry()
             # 출차 승인된 차량이 사라졌을 때만 자동 완료.
             for number, bay in self.parking.bays.items():
-                if bay.status == Status.EXITING and not bay.occupied:
+                if (
+                    bay.status == Status.EXITING
+                    and not bay.occupied
+                    and number not in protected
+                ):
                     self.finish_exit(number)
+            self.check_exit_gate()
             self._save()
             return True
         except Exception as e:
             self.last_error = f'카메라 처리 실패: {e}'
             logger.exception(self.last_error)
             return False
+
+    def wrong_parking_alert(self):
+        try:
+            with self._buzzer_lock:
+                self.buzzer.alert()
+        except Exception:
+            logger.exception('주차 경고음 작동 실패')
+
+    def check_exit_gate(self):
+        if not AUTO_CLOSE_EXIT_GATE:
+            return
+
+        if self._exit_close_at is None:
+            return
+
+        if any(
+            b.status == Status.EXITING
+            for b in self.parking.bays.values()
+        ):
+            self._exit_close_at = None
+            return
+
+        if time.monotonic() >= self._exit_close_at:
+            self.exit.close()
+            self._exit_opened = False
+            self._exit_close_at = None
+
+            print("Exit gate closed", flush=True)
 
     def _cleanup_registration(self, number):
         success = True
@@ -91,6 +156,10 @@ class Controller:
 
     def register(self, number):
         self.last_error = None
+
+        if number in getattr(self.camera, 'wrong_bays', set()):
+            self.last_error = '잘못된 주차입니다. 차량 위치를 조정하세요.'
+            return False
         try:
             bay = self.parking.get_bay(number)
             if bay.status != Status.WAITING or not bay.occupied:
@@ -121,11 +190,13 @@ class Controller:
                 return False
             if self.face.verify(number) is not True or self.fingerprint.verify(number) is not True:
                 self.last_error = '얼굴 또는 지문이 일치하지 않습니다.'
-                self.buzzer.alert()
+                with self._buzzer_lock:
+                    self.buzzer.alert()
                 return False
             # 차단기를 먼저 열고, 성공한 경우에만 출차 승인 상태로 전환.
             self.exit.open()
             self._exit_opened = True
+            self._exit_close_at = None
             self.parking.authorize_exit(number)
             return self._save()
         except Exception as e:
@@ -156,10 +227,20 @@ class Controller:
             self.parking.complete_exit(number)
             self._save()
             self.sync_entry()
-            # 주차칸이 비었다는 사실만으로 차량의 출구 통과는 보장되지 않음.
             if AUTO_CLOSE_EXIT_GATE:
-                logger.warning('출구 자동 닫힘은 별도 통과 안전 센서 없이 사용하면 안 됩니다.')
-                # 실제 하드웨어에서 안전 확인이 없으므로 자동 닫기는 수행하지 않음.
+                if not any(
+                    b.status == Status.EXITING
+                    for b in self.parking.bays.values()
+                ):
+                    self._exit_close_at = (
+                        time.monotonic()
+                        + config.EXIT_CLOSE_DELAY_SECONDS
+                    )
+                    print(
+                        "Exit gate: closing in 5 seconds",
+                        flush=True
+                    )
+
             return True
         except Exception as e:
             self.last_error = f'출차 완료 처리 오류: {e}'

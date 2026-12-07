@@ -1,20 +1,60 @@
-"""장치 모델이 확정되면 실제 핀 번호를 검증해 수정"""
 NUM_BAYS = 3
-SIMULATION = True
-USB_CAMERA_INDEX = 0
+
+# Device settings
+SIMULATION = False
+
+USB_CAMERA_INDEX = "/dev/v4l/by-id/usb-HD_Web_Camera_HD_Web_Camera_Ucamera001-video-index0"
+CAMERA_WIDTH = 640
+CAMERA_HEIGHT = 480
+CAMERA_BASELINE = 'parking_new_empty.png'
+
 FACE_CAMERA_TYPE = 'picamera2'
+
 FINGERPRINT_PORT = '/dev/serial0'
 FINGERPRINT_BAUDRATE = 57600
+FINGERPRINT_MIN_CONFIDENCE = 50
+
+# GPIO settings
 ENTRY_SERVO_GPIO = 17
 EXIT_SERVO_GPIO = 27
 BUZZER_GPIO = 22
+
+# Camera settings
 CAMERA_POLL_MS = 500
 STABLE_FRAMES = 4
-EXIT_TIMEOUT_SECONDS = 30
-# 실제 차량 통과 감지 장치가 없으므로 자동 출구 차단기 닫기 금지
-AUTO_CLOSE_EXIT_GATE = False
-# 실제 USB 카메라 영상 좌표는 조립 후 측정해 변경.
-BAY_ROIS = {1: (50, 100, 200, 350), 2: (230, 100, 380, 350), 3: (410, 100, 560, 350)}
-CAMERA_DIFF_THRESHOLD = 35
+
+BAY_ROIS = {1: (30, 205, 165, 465), 2: (250, 195, 460, 465), 3: (545, 165, 635, 465)}
+
+CAMERA_DIFF_THRESHOLD = 20
+
+CAMERA_DIFF_THRESHOLDS = {1: 20, 2: 15}
+
 CAMERA_AREA_RATIO = 0.25
-FINGERPRINT_MIN_CONFIDENCE = 50
+
+CAMERA_EDGE_LOW = 20
+CAMERA_EDGE_HIGH = 50
+CAMERA_EDGE_RATIO = 0.025
+
+# Exit settings
+EXIT_TIMEOUT_SECONDS = 30
+AUTO_CLOSE_EXIT_GATE = True
+
+# Individual device settings
+CAMERA_SIMULATION = False
+FACE_SIMULATION = False
+FINGERPRINT_SIMULATION = False
+GATE_SIMULATION = False
+BUZZER_SIMULATION = False
+
+# Integration test mode
+TEST_MODE = False
+TEST_OCCUPIED_BAYS = []
+
+EXIT_CLOSE_DELAY_SECONDS = 5.0
+
+# Wrong parking detection
+LINE_ROIS = {'1-2': [(190, 190), (219, 190), (219, 459), (190, 459)], '2-3': [(485, 175), (509, 175), (509, 279), (485, 279)]}
+
+LINE_DIFF_THRESHOLD = 40
+LINE_AREA_RATIO = 0.25
+LINE_STABLE_SECONDS = 2.0

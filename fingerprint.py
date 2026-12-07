@@ -3,10 +3,11 @@ import config
 
 class FingerprintAuth:
     def __init__(self):
+        self.progress = print
         self.uart = None
         self.finger = None
         self.simulated = set()
-        if not config.SIMULATION:
+        if not config.FINGERPRINT_SIMULATION:
             import serial
             import adafruit_fingerprint
             self.api = adafruit_fingerprint
@@ -40,15 +41,16 @@ class FingerprintAuth:
     def enroll(self, number, timeout=15):
         if number not in range(1, config.NUM_BAYS + 1):
             return False
-        if config.SIMULATION:
+        if config.FINGERPRINT_SIMULATION:
             self.simulated.add(number)
             return True
-        print(f'{number}번 칸: 지문을 대주세요.')
+        self.progress('지문 센서에 손가락을 대주세요.')
         if not self._wait_for_finger(1, timeout):
             return False
+        self.progress('손가락을 떼어 주세요.')
         if not self._wait_for_release():
             return False
-        print('손가락을 다시 대주세요.')
+        self.progress('같은 손가락을 다시 대주세요.')
         if not self._wait_for_finger(2, timeout):
             return False
         if self.finger.create_model() != self.api.OK:
@@ -56,8 +58,9 @@ class FingerprintAuth:
         return self.finger.store_model(number) == self.api.OK
 
     def verify(self, number, timeout=10):
-        if config.SIMULATION:
+        if config.FINGERPRINT_SIMULATION:
             return number in self.simulated
+        self.progress('지문 인증: 손가락을 대주세요.')
         if not self._wait_for_finger(1, timeout):
             return False
         if self.finger.finger_search() != self.api.OK:
@@ -66,10 +69,22 @@ class FingerprintAuth:
         return self.finger.finger_id == number and self.finger.confidence >= minimum
 
     def delete(self, number):
-        if config.SIMULATION:
+        if config.FINGERPRINT_SIMULATION:
             self.simulated.discard(number)
             return True
-        return self.finger.delete_model(number) == self.api.OK
+        if self.finger.read_templates() != self.api.OK:
+            return False
+
+        if number not in self.finger.templates:
+            return True
+
+        if self.finger.delete_model(number) != self.api.OK:
+            return False
+
+        if self.finger.read_templates() != self.api.OK:
+            return False
+
+        return number not in self.finger.templates
 
     def release(self):
         if self.uart is not None:

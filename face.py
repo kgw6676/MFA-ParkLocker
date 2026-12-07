@@ -7,15 +7,17 @@ NOT a secure biometric authentication system.
 from pathlib import Path
 import time
 
-from config import SIMULATION
+from config import FACE_SIMULATION
 
 
 class FaceAuth:
     def __init__(self, simulation=None, data_dir='face_data', camera_factory=None):
-        self.simulation = SIMULATION if simulation is None else simulation
+        self.simulation = FACE_SIMULATION if simulation is None else simulation
         self.data_dir = Path(data_dir)
         self._sim_registered = set()
         self.camera_factory = camera_factory
+        self.progress = print
+        self.preview = lambda frame: None
         self.samples = 12
         self.timeout = 20
         self.threshold = 65.0  # Tune with real test data; lower is stricter for LBPH.
@@ -36,7 +38,7 @@ class FaceAuth:
             raise RuntimeError('Picamera2, numpy, opencv-contrib 설치가 필요합니다.') from e
 
     def _capture(self, cv2, factory, needed):
-        cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        cascade_path = '/usr/share/opencv4/haarcascades/haarcascade_frontalface_default.xml'
         detector = cv2.CascadeClassifier(cascade_path)
         if detector.empty():
             raise RuntimeError('얼굴 검출 모델을 불러올 수 없습니다.')
@@ -50,6 +52,21 @@ class FaceAuth:
                 frame = camera.capture_array()
                 gray = cv2.cvtColor(frame, cv2.COLOR_RGB2GRAY)
                 boxes = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(75, 75))
+                preview = frame.copy()
+
+                for x, y, w, h in boxes:
+                    cv2.rectangle(
+                        preview,
+                        (x, y),
+                        (x+w, y+h),
+                        (0, 255, 0),
+                        2
+                    )
+
+                self.preview(
+                    cv2.cvtColor(preview, cv2.COLOR_BGR2RGB)
+                )
+
                 # Avoid accepting ambiguous frames with multiple faces.
                 if len(boxes) == 1:
                     x, y, w, h = boxes[0]
@@ -57,6 +74,7 @@ class FaceAuth:
                     faces.append(cropped)
                 time.sleep(0.18)
         finally:
+            self.preview(None)
             try:
                 camera.stop()
             finally:
@@ -75,6 +93,7 @@ class FaceAuth:
             self._sim_registered.add(int(number))
             return True
         cv2, np, factory = self._dependencies()
+        self.progress('카메라를 정면으로 바라봐 주세요.')
         faces = self._capture(cv2, factory, self.samples)
         if len(faces) < self.samples:
             return False
@@ -98,6 +117,7 @@ class FaceAuth:
         cv2, np, factory = self._dependencies()
         model = cv2.face.LBPHFaceRecognizer_create()
         model.read(str(path))
+        self.progress('얼굴 인증 중입니다. 카메라를 바라봐 주세요.')
         faces = self._capture(cv2, factory, 5)
         if len(faces) < 3:
             return False
