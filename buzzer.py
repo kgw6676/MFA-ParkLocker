@@ -4,7 +4,7 @@ import config
 class Buzzer:
     def __init__(self, pin=None):
         self.buzzer = None
-        if not config.SIMULATION:
+        if not config.BUZZER_SIMULATION:
             from gpiozero import Buzzer as GPIOBuzzer
             self.buzzer = GPIOBuzzer(pin if pin is not None else config.BUZZER_GPIO)
 

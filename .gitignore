@@ -218,3 +218,28 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local environment
+.venv/
+__pycache__/
+*.pyc
+
+# Biometric and runtime data
+face_data/
+face_data_test/
+parking_state.json
+
+# Local backups
+backup_*/
+*.before_*
+*.servo_backup
+*.bak
+ui_backup_*.py
+
+# Calibration photos
+parking_*.png
+!parking_new_empty.png
+
+# Temporary test files
+test.jpg
+motor_test.py
